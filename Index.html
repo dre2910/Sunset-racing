@@ -1,0 +1,701 @@
+
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sunset Racing GT</title>
+
+<style>
+* { box-sizing: border-box; }
+
+body {
+    margin: 0;
+    background: #10151f;
+    color: white;
+    font-family: Arial, sans-serif;
+    text-align: center;
+}
+
+h2 {
+    color: #ffb65c;
+    margin: 12px;
+}
+
+canvas {
+    display: block;
+    width: 100%;
+    max-width: 800px;
+    margin: auto;
+    background: #568c42;
+}
+
+button {
+    padding: 15px;
+    margin: 5px;
+    border: none;
+    border-radius: 12px;
+    background: #ffb65c;
+    font-size: 15px;
+    font-weight: bold;
+    touch-action: none;
+}
+
+#start {
+    background: #36d778;
+    width: 90%;
+}
+
+#hud {
+    padding: 12px;
+    font-weight: bold;
+}
+
+#controls {
+    display: flex;
+    align-items: center;
+    justify-content: space-evenly;
+}
+
+#volant {
+    width: 110px;
+    height: 110px;
+    border: 12px solid #555d69;
+    border-radius: 50%;
+    background: #20252d;
+    color: white;
+    font-size: 48px;
+    touch-action: none;
+    user-select: none;
+}
+
+#gaz {
+    background: #36d778;
+    height: 85px;
+}
+
+#frein {
+    background: #f15b5b;
+    height: 85px;
+}
+
+#message {
+    color: #ffce8b;
+}
+</style>
+</head>
+
+<body>
+
+<h2>SUNSET RACING GT</h2>
+
+<button id="start" onclick="demarrer()">
+DÉMARRER LA COURSE
+</button>
+
+<div id="hud">0 km/h | Tour 1/3</div>
+
+<canvas id="jeu" width="600" height="400"></canvas>
+
+<div id="controls">
+
+<button id="frein"
+onpointerdown="frein=true"
+onpointerup="frein=false"
+onpointercancel="frein=false">
+FREIN
+</button>
+
+<button id="volant"
+onpointerdown="tenirVolant(event)"
+onpointermove="bougerVolant(event)"
+onpointerup="relacherVolant()"
+onpointercancel="relacherVolant()">
+✥
+</button>
+
+<button id="gaz"
+onpointerdown="gaz=true"
+onpointerup="gaz=false"
+onpointercancel="gaz=false">
+GAZ
+</button>
+
+</div>
+
+<button onclick="boost()">⚡ BOOST</button>
+<button onclick="camera()">🎥 CAMÉRA</button>
+<button onclick="regarderDerriere()">RÉTRO</button>
+
+<p id="message">Appuie sur DÉMARRER.</p>
+
+<script>
+
+var c, ctx;
+var vitesse = 0;
+var distance = 0;
+var position = 0;
+var direction = 0;
+var directionDouce = 0;
+var actif = false;
+var gaz = false;
+var frein = false;
+var volantActif = false;
+var vue = false;
+var arriere = false;
+var bonus = 3;
+var turbo = 0;
+var adversaires = [10,20,30];
+var minuterie = null;
+
+function demarrer() {
+
+    try {
+
+        c = document.getElementById("jeu");
+        ctx = c.getContext("2d");
+
+        clearInterval(minuterie);
+
+        vitesse = 80;
+        distance = 0;
+        position = 0;
+        direction = 0;
+        directionDouce = 0;
+        bonus = 3;
+        turbo = 0;
+        gaz = false;
+        frein = false;
+        volantActif = false;
+        adversaires = [10,20,30];
+        actif = true;
+
+        dessiner();
+
+        minuterie = setInterval(actualiser,25);
+
+        document.getElementById("message")
+        .textContent = "Course lancée !";
+
+    } catch(e) {
+
+        document.getElementById("message")
+        .textContent = "Erreur : "+e.message;
+
+    }
+}
+
+function tenirVolant(e) {
+
+    volantActif = true;
+
+    if(e.currentTarget.setPointerCapture) {
+        e.currentTarget.setPointerCapture(e.pointerId);
+    }
+
+    bougerVolant(e);
+}
+
+function bougerVolant(e) {
+
+    if(!volantActif) return;
+
+    var r = document.getElementById("volant")
+    .getBoundingClientRect();
+
+    direction = Math.max(-1,Math.min(1,
+        (e.clientX-r.left-r.width/2)/(r.width/2)
+    ));
+}
+
+function relacherVolant() {
+    volantActif = false;
+    direction = 0;
+}
+
+function camera() {
+    vue = !vue;
+    if(ctx) dessiner();
+}
+
+function regarderDerriere() {
+    arriere = !arriere;
+    if(ctx) dessiner();
+}
+
+function boost() {
+
+    if(bonus>0 && actif) {
+        bonus--;
+        turbo = 120;
+        vitesse = 320;
+    }
+}
+
+function rectangle(x,y,w,h,color) {
+    ctx.fillStyle = color;
+    ctx.fillRect(x,y,w,h);
+}
+
+function cercle(x,y,r,color) {
+
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x,y,r,0,Math.PI*2);
+    ctx.fill();
+}
+
+function forme(points,color) {
+
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(points[0][0],points[0][1]);
+
+    for(var i=1;i<points.length;i++) {
+        ctx.lineTo(points[i][0],points[i][1]);
+    }
+
+    ctx.closePath();
+    ctx.fill();
+}
+
+function courbe(d) {
+
+    return Math.sin(d/180)*150+
+           Math.sin(d/390)*90;
+}
+
+function projection(z) {
+
+    var q = 1/(1+z/100);
+    var sens = arriere ? -1 : 1;
+
+    return {
+        x:300+
+        (courbe(distance+z*sens)-
+        courbe(distance))*0.8
+        -position*145*q*sens,
+
+        y:145+255*q,
+        largeur:270*q,
+        q:q
+    };
+}
+
+function arbre(x,y,s) {
+
+    var tronc = ctx.createLinearGradient(
+        x-s*.1,0,x+s*.1,0);
+
+    tronc.addColorStop(0,"#493020");
+    tronc.addColorStop(.5,"#a0794f");
+    tronc.addColorStop(1,"#493020");
+
+    rectangle(x-s*.07,y-s*.7,
+        s*.14,s*.7,tronc);
+
+    for(var i=0;i<12;i++) {
+
+        var px=x+Math.cos(i*2.4)*s*.22;
+        var py=y-s*.75+Math.sin(i*2.4)*s*.19;
+        var r=s*.23;
+
+        var feuille=ctx.createRadialGradient(
+            px-r*.3,py-r*.3,0,px,py,r);
+
+        feuille.addColorStop(0,"#91bc59");
+        feuille.addColorStop(.5,"#427f36");
+        feuille.addColorStop(1,"#173e29");
+
+        cercle(px,py,r,feuille);
+    }
+}
+
+function voiture(x,y,s,color,avant) {
+
+    ctx.save();
+    ctx.translate(x,y);
+    ctx.scale(s/100,s/100);
+
+    ctx.fillStyle="rgba(0,0,0,.4)";
+    ctx.beginPath();
+    ctx.ellipse(0,4,57,10,0,0,Math.PI*2);
+    ctx.fill();
+
+    rectangle(-54,-24,15,29,"#111");
+    rectangle(39,-24,15,29,"#111");
+
+    var peinture=ctx.createLinearGradient(
+        0,-65,0,0);
+
+    peinture.addColorStop(0,"#ffffff");
+    peinture.addColorStop(.25,color);
+    peinture.addColorStop(.7,color);
+    peinture.addColorStop(1,"#25232a");
+
+    forme([
+        [-52,-5],[-51,-26],
+        [-37,-43],[-23,-64],
+        [23,-64],[37,-43],
+        [51,-26],[52,-5]
+    ],peinture);
+
+    forme([
+        [-20,-59],[20,-59],
+        [32,-39],[-32,-39]
+    ],"#203544");
+
+    forme([
+        [-19,-57],[4,-57],
+        [-8,-40],[-29,-40]
+    ],"#66889a");
+
+    if(!avant) {
+        rectangle(-43,-37,86,5,"#17191e");
+        rectangle(-31,-35,5,9,"#17191e");
+        rectangle(26,-35,5,9,"#17191e");
+    }
+
+    var lumiere=avant?"#fff6c9":"#ff3038";
+
+    forme([
+        [-46,-27],[-17,-24],
+        [-25,-17],[-45,-19]
+    ],lumiere);
+
+    forme([
+        [46,-27],[17,-24],
+        [25,-17],[45,-19]
+    ],lumiere);
+
+    rectangle(-42,-12,84,12,"#16181c");
+    rectangle(-14,-20,28,9,"#dce0e4");
+
+    for(var i=-30;i<=30;i+=12) {
+        rectangle(i,-9,4,9,"#62666c");
+    }
+
+    rectangle(-43,-8,12,6,"#bfc4c8");
+    rectangle(31,-8,12,6,"#bfc4c8");
+
+    ctx.restore();
+}
+
+function dessinerRetro() {
+
+    ctx.save();
+
+    rectangle(188,8,224,65,"#15191f");
+    rectangle(194,14,212,53,"#e7a080");
+
+    ctx.beginPath();
+    ctx.rect(194,14,212,53);
+    ctx.clip();
+
+    rectangle(194,34,212,33,"#568c42");
+
+    forme([
+        [290,33],[310,33],
+        [392,67],[208,67]
+    ],"#44464b");
+
+    adversaires.forEach(function(a,i) {
+
+        var ecart=distance-a;
+
+        if(ecart>0 && ecart<180) {
+
+            var taille=1-ecart/200;
+
+            voiture(
+                300+(i-1)*25*taille,
+                38+27*taille,
+                22*taille,
+                ["#287bdb","#e8b732","#eeeeee"][i],
+                true
+            );
+        }
+    });
+
+    ctx.restore();
+}
+
+function dessiner() {
+
+    var ciel=ctx.createLinearGradient(
+        0,0,0,220);
+
+    ciel.addColorStop(0,"#25284f");
+    ciel.addColorStop(.5,"#c57c9a");
+    ciel.addColorStop(1,"#ffb96b");
+
+    rectangle(0,0,600,400,ciel);
+
+    for(var i=0;i<25;i++) {
+        cercle((i*137)%600,(i*31)%65,
+        .8,"#fff5e0");
+    }
+
+    var halo=ctx.createRadialGradient(
+        460,95,5,460,95,80);
+
+    halo.addColorStop(0,"#fff4b0");
+    halo.addColorStop(1,"rgba(255,170,70,0)");
+
+    cercle(460,95,80,halo);
+    cercle(460,95,38,"#fff0ad");
+
+    forme([
+        [0,160],[0,110],[100,55],
+        [220,150],[340,70],[470,140],
+        [600,90],[600,160]
+    ],"#63736b");
+
+    rectangle(0,145,600,255,"#4d8743");
+
+    for(var z=1200;z>0;z-=10) {
+
+        var a=projection(z);
+        var b=projection(z-10);
+
+        var alternance=Math.floor(
+            (distance+z)/20)%2;
+
+        rectangle(0,a.y,600,b.y-a.y+1,
+            alternance?"#568f45":"#619d4b");
+
+        forme([
+            [a.x-a.largeur,a.y],
+            [a.x+a.largeur,a.y],
+            [b.x+b.largeur,b.y],
+            [b.x-b.largeur,b.y]
+        ],"#45474c");
+
+        for(var s=-1;s<=1;s+=2) {
+
+            forme([
+                [a.x+s*a.largeur,a.y],
+                [a.x+s*a.largeur*.94,a.y],
+                [b.x+s*b.largeur*.94,b.y],
+                [b.x+s*b.largeur,b.y]
+            ],alternance?"#ffffff":"#d64b3d");
+        }
+
+        if(alternance) {
+
+            forme([
+                [a.x-3*a.q,a.y],
+                [a.x+3*a.q,a.y],
+                [b.x+3*b.q,b.y],
+                [b.x-3*b.q,b.y]
+            ],"#ffffff");
+        }
+    }
+
+    var objets=[];
+
+    for(var i=16;i>=0;i--) {
+
+        objets.push({
+            z:i*75+75-distance%75,
+            type:"arbre"
+        });
+    }
+
+    for(var j=0;j<3;j++) {
+
+        var d=arriere?
+            distance-adversaires[j]:
+            adversaires[j]-distance;
+
+        if(d>0 && d<1200) {
+
+            objets.push({
+                z:d,
+                type:"voiture",
+                index:j
+            });
+        }
+    }
+
+    objets.sort(function(a,b){
+        return b.z-a.z;
+    });
+
+    objets.forEach(function(o){
+
+        var p=projection(o.z);
+
+        if(o.type==="arbre") {
+
+            arbre(p.x-p.largeur*1.3,
+                p.y,p.q*160);
+
+            arbre(p.x+p.largeur*1.3,
+                p.y,p.q*180);
+
+        } else {
+
+            voiture(
+                p.x+(o.index-1)*p.largeur*.45,
+                p.y,p.q*100,
+                ["#287bdb","#e8b732","#eeeeee"][o.index],
+                arriere
+            );
+        }
+    });
+
+    if(!arriere) {
+
+        if(vue) {
+
+            forme([
+                [0,400],[0,350],
+                [150,330],[450,330],
+                [600,350],[600,400]
+            ],"#20242c");
+
+            ctx.save();
+            ctx.translate(300,395);
+            ctx.rotate(directionDouce*.8);
+
+            ctx.strokeStyle="#777f89";
+            ctx.lineWidth=12;
+            ctx.beginPath();
+            ctx.arc(0,0,65,0,Math.PI*2);
+            ctx.stroke();
+
+            rectangle(-60,-6,120,12,"#555d69");
+            rectangle(-7,0,14,60,"#555d69");
+
+            ctx.restore();
+
+        } else {
+
+            voiture(300,365,135,"#df2525",false);
+        }
+
+        dessinerRetro();
+
+    } else {
+
+        ctx.fillStyle="white";
+        ctx.font="bold 16px Arial";
+        ctx.textAlign="center";
+        ctx.fillText("VUE ARRIÈRE",300,25);
+    }
+
+    if(turbo>0) {
+
+        ctx.strokeStyle="rgba(255,215,90,.7)";
+        ctx.lineWidth=2;
+
+        for(var i=0;i<10;i++) {
+
+            ctx.beginPath();
+            ctx.moveTo(i*65,400);
+            ctx.lineTo(300+(i*65-300)*.5,220);
+            ctx.stroke();
+        }
+    }
+}
+
+function actualiser() {
+
+    if(!actif) return;
+
+    try {
+
+        directionDouce+=
+            (direction-directionDouce)*.12;
+
+        position+=directionDouce*
+            (vitesse/240)*.025;
+
+        position-=(
+            courbe(distance+5)-courbe(distance)
+        )*.0006*(vitesse/240);
+
+        position=Math.max(-1.2,
+            Math.min(1.2,position));
+
+        document.getElementById("volant")
+        .style.transform=
+            "rotate("+directionDouce*100+"deg)";
+
+        if(turbo>0) {
+
+            turbo--;
+
+        } else if(gaz) {
+
+            vitesse=Math.min(260,vitesse+1.8);
+
+        } else {
+
+            vitesse=Math.max(0,vitesse-.2);
+        }
+
+        if(frein) {
+            vitesse=Math.max(0,vitesse-4);
+        }
+
+        if(Math.abs(position)>.95) {
+            vitesse=Math.max(0,vitesse-2);
+        }
+
+        distance+=vitesse/3.6*.025;
+
+        for(var i=0;i<3;i++) {
+            adversaires[i]+=(35+i*4)*.025;
+        }
+
+        var tour=Math.min(3,
+            Math.floor(distance/1000)+1);
+
+        var classement=1;
+
+        for(var j=0;j<3;j++) {
+
+            if(adversaires[j]>distance) {
+                classement++;
+            }
+        }
+
+        document.getElementById("hud")
+        .textContent=
+            Math.round(vitesse)+" km/h | Tour "+
+            tour+"/3 | "+classement+
+            "/4 | ⚡ "+bonus;
+
+        dessiner();
+
+        if(distance>=3000) {
+
+            actif=false;
+            clearInterval(minuterie);
+
+            var prix=[
+                "🥇 OR","🥈 ARGENT",
+                "🥉 BRONZE","4e place"
+            ];
+
+            document.getElementById("message")
+            .textContent=
+                "Course terminée ! "+
+                prix[classement-1];
+        }
+
+    } catch(e) {
+
+        actif=false;
+        clearInterval(minuterie);
+
+        document.getElementById("message")
+        .textContent="Erreur : "+e.message;
+    }
+}
+
+</script>
+</body>
+</html>
